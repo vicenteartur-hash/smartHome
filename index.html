@@ -417,12 +417,26 @@
 
       <!-- CONSOLE SERIAL BIDIRECIONAL -->
       <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 shadow-xl flex flex-col flex-1 min-h-[120px]">
-        <div class="flex items-center justify-between mb-1.5 shrink-0">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 shrink-0">
           <h3 class="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
             <span class="font-mono text-cyan-400">&gt;_</span>
-            Console Serial Bidirecional
+            Console Serial
+            <span id="serial-tx-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700" title="Último valor enviado via Serial do Navegador e Web Serial">
+              TX: --
+            </span>
           </h3>
-          <button onclick="clearSerialLog()" class="text-[11px] text-slate-400 hover:text-white transition">Limpar</button>
+          <div class="flex items-center gap-2">
+            <button
+              id="btn-usb-serial"
+              onclick="toggleRealMicrobit()"
+              class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-500/50 text-[10px] font-semibold text-cyan-300 flex items-center gap-1 transition"
+              title="Conectar ou desconectar micro:bit físico via Web Serial (USB)"
+            >
+              <span>🔌</span>
+              <span id="usb-btn-label">Web Serial (USB)</span>
+            </button>
+            <button onclick="clearSerialLog()" class="text-[11px] text-slate-400 hover:text-white transition">Limpar</button>
+          </div>
         </div>
 
         <!-- Área de Logs -->
@@ -858,114 +872,132 @@
     // Estado de conexão Web Serial (micro:bit real opcional)
     let serialPort = null;
     let serialWriter = null;
+    let serialReader = null;
     let isRealMicrobitConnected = false;
+    let serialWriteQueue = Promise.resolve();
+
+    // Canal Serial do Navegador (permite que outras abas/scripts no mesmo domínio escutem os comandos)
+    let browserSerialChannel = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        browserSerialChannel = new BroadcastChannel('smarthome_serial');
+      }
+    } catch (e) {
+      browserSerialChannel = null;
+    }
 
     // -----------------------------------------------------------------------
     // 2. MATRIZ DE LEDS 5x5 DO MICRO:BIT VIRTUAL (ÍCONES REAIS)
     // -----------------------------------------------------------------------
-    const LED_ICONS = {
+    const MATRIX_ICONS = {
       CORACAO: [
-        0,1,0,1,0,
-        1,1,1,1,1,
-        1,1,1,1,1,
-        0,1,1,1,0,
-        0,0,1,0,0,
+        0, 1, 0, 1, 0,
+        1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1,
+        0, 1, 1, 1, 0,
+        0, 0, 1, 0, 0,
       ],
       LAMPADA: [
-        0,1,1,1,0,
-        1,0,0,0,1,
-        1,0,1,0,1,
-        0,1,1,1,0,
-        0,0,1,0,0,
-      ],
-      SOL: [
-        1,0,1,0,1,
-        0,1,1,1,0,
-        1,1,1,1,1,
-        0,1,1,1,0,
-        1,0,1,0,1,
+        0, 1, 1, 1, 0,
+        1, 0, 0, 0, 1,
+        1, 0, 1, 0, 1,
+        0, 1, 1, 1, 0,
+        0, 0, 1, 0, 0,
       ],
       FLOCO: [
-        1,0,1,0,1,
-        0,1,1,1,0,
-        1,1,0,1,1,
-        0,1,1,1,0,
-        1,0,1,0,1,
+        1, 0, 1, 0, 1,
+        0, 1, 1, 1, 0,
+        1, 1, 0, 1, 1,
+        0, 1, 1, 1, 0,
+        1, 0, 1, 0, 1,
       ],
-      CADEADO_FECHADO: [
-        0,1,1,1,0,
-        0,1,0,1,0,
-        1,1,1,1,1,
-        1,1,0,1,1,
-        1,1,1,1,1,
-      ],
-      CADEADO_ABERTO: [
-        0,1,1,1,0,
-        0,0,0,1,0,
-        1,1,1,1,1,
-        1,1,0,1,1,
-        1,1,1,1,1,
-      ],
-      EXCLAMACAO: [
-        0,0,1,0,0,
-        0,0,1,0,0,
-        0,0,1,0,0,
-        0,0,0,0,0,
-        0,0,1,0,0,
+      SOL: [
+        1, 0, 1, 0, 1,
+        0, 1, 1, 1, 0,
+        1, 1, 1, 1, 1,
+        0, 1, 1, 1, 0,
+        1, 0, 1, 0, 1,
       ],
       LUA: [
-        0,1,1,1,0,
-        1,1,0,0,0,
-        1,1,0,0,0,
-        1,1,0,0,0,
-        0,1,1,1,0,
+        0, 1, 1, 1, 0,
+        1, 1, 0, 0, 0,
+        1, 1, 0, 0, 0,
+        1, 1, 0, 0, 0,
+        0, 1, 1, 1, 0,
+      ],
+      CADEADO_FECHADO: [
+        0, 1, 1, 1, 0,
+        0, 1, 0, 1, 0,
+        1, 1, 1, 1, 1,
+        1, 1, 0, 1, 1,
+        1, 1, 1, 1, 1,
+      ],
+      CADEADO_ABERTO: [
+        0, 1, 1, 1, 0,
+        0, 0, 0, 1, 0,
+        1, 1, 1, 1, 1,
+        1, 1, 0, 1, 1,
+        1, 1, 1, 1, 1,
+      ],
+      EXCLAMACAO: [
+        0, 0, 1, 0, 0,
+        0, 0, 1, 0, 0,
+        0, 0, 1, 0, 0,
+        0, 0, 0, 0, 0,
+        0, 0, 1, 0, 0,
       ],
       ONDA_1: [
-        0,0,0,0,0,
-        0,0,1,0,0,
-        0,1,0,1,0,
-        0,0,1,0,0,
-        0,0,0,0,0,
+        0, 0, 0, 0, 0,
+        0, 0, 1, 0, 0,
+        0, 1, 1, 1, 0,
+        0, 0, 1, 0, 0,
+        0, 0, 0, 0, 0,
       ],
       ONDA_2: [
-        0,1,1,1,0,
-        1,0,0,0,1,
-        1,0,1,0,1,
-        1,0,0,0,1,
-        0,1,1,1,0,
+        0, 1, 1, 1, 0,
+        1, 0, 0, 0, 1,
+        1, 0, 1, 0, 1,
+        1, 0, 0, 0, 1,
+        0, 1, 1, 1, 0,
       ],
       APAGADO: [
-        0,0,0,0,0,
-        0,0,0,0,0,
-        0,0,0,0,0,
-        0,0,0,0,0,
-        0,0,0,0,0,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
       ],
     };
 
-    // Inicializa os 25 LEDs no DOM
     function initMatrix() {
-      const container = document.getElementById('mb-matrix');
-      container.innerHTML = '';
+      const matrixEl = document.getElementById('mb-matrix');
+      if (!matrixEl) return;
+      matrixEl.innerHTML = '';
+
       for (let i = 0; i < 25; i++) {
         const led = document.createElement('div');
-        led.id = `led-${i}`;
-        led.className = 'mb-led w-3 h-3 rounded-[3px]';
-        container.appendChild(led);
+        led.id = `mb-led-${i}`;
+        led.className = 'mb-led w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-sm';
+        matrixEl.appendChild(led);
       }
+
       renderMatrix('CORACAO');
     }
 
-    // Desenha um ícone na matriz 5x5
-    function renderMatrix(iconName) {
-      const pattern = LED_ICONS[iconName] || LED_ICONS.CORACAO;
+    function renderMatrix(iconName = 'CORACAO') {
+      const pattern = MATRIX_ICONS[iconName] || MATRIX_ICONS.CORACAO;
       for (let i = 0; i < 25; i++) {
-        const led = document.getElementById(`led-${i}`);
+        const led = document.getElementById(`mb-led-${i}`);
         if (led) {
           led.classList.toggle('on', pattern[i] === 1);
         }
       }
-      document.getElementById('mb-led-label').textContent = `LED: ${iconName}`;
+
+      const labelEl = document.getElementById('mb-led-label');
+      if (labelEl) {
+        const displayName = iconName === 'CORACAO' ? 'CORAÇÃO' : iconName;
+        labelEl.textContent = `LED: ${displayName}`;
+      }
     }
 
     // -----------------------------------------------------------------------
@@ -978,6 +1010,8 @@
 
       let colorClass = 'text-cyan-300';
       if (direction === 'Casa -> micro:bit') colorClass = 'text-amber-300';
+      if (direction === 'Serial Navegador') colorClass = 'text-sky-300';
+      if (direction === 'WebSerial USB') colorClass = 'text-emerald-400';
       if (direction === 'Voz -> Casa') colorClass = 'text-purple-300';
       if (direction === 'Sistema') colorClass = 'text-emerald-300';
 
@@ -986,6 +1020,49 @@
       line.innerHTML = `<span class="text-slate-600">[${time}]</span> <span class="${colorClass} font-semibold">[${direction}]</span> <span class="text-slate-200">${escapeHtml(message)}</span>`;
       consoleEl.appendChild(line);
       consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+
+    /**
+     * Transmite o comando simultaneamente para:
+     * 1) Serial do Navegador (Console na tela, DevTools, CustomEvent e BroadcastChannel)
+     * 2) Web Serial API (porta USB física, quando conectada)
+     */
+    function transmitSerialPacket(payload, origin = 'Casa') {
+      const cleanPayload = String(payload).trim();
+      if (!cleanPayload) return;
+
+      // Atualiza badge de último TX no cabeçalho do Console Serial
+      const txBadge = document.getElementById('serial-tx-badge');
+      if (txBadge) txBadge.textContent = `TX: ${cleanPayload}`;
+
+      // 1. Saída Serial do Navegador (transparente na UI, DevTools e eventos)
+      logSerial('Serial Navegador', `TX -> ${cleanPayload}`);
+      console.log(`[SmartHome Serial TX] (${origin}) -> ${cleanPayload}`);
+
+      try {
+        window.dispatchEvent(new CustomEvent('smarthome:serial-tx', {
+          detail: { payload: cleanPayload, origin, timestamp: Date.now() },
+        }));
+      } catch (e) {}
+
+      if (browserSerialChannel) {
+        try {
+          browserSerialChannel.postMessage({ type: 'SERIAL_TX', payload: cleanPayload, origin, timestamp: Date.now() });
+        } catch (e) {}
+      }
+
+      // 2. Saída Web Serial API (micro:bit físico via USB)
+      if (isRealMicrobitConnected && serialWriter) {
+        const encoder = new TextEncoder();
+        serialWriteQueue = serialWriteQueue
+          .then(() => serialWriter.write(encoder.encode(`${cleanPayload}\n`)))
+          .then(() => {
+            logSerial('WebSerial USB', `TX -> ${cleanPayload}\\n`);
+          })
+          .catch(() => {
+            logSerial('Sistema', `Falha ao enviar "${cleanPayload}" via WebSerial USB.`);
+          });
+      }
     }
 
     function clearSerialLog() {
@@ -1029,126 +1106,145 @@
 
     function sendFeedbackToMicrobit(iconName) {
       renderMatrix(iconName);
-      logSerial('Casa -> micro:bit', `LED: ${iconName}`);
-
-      // Se houver um micro:bit real conectado via USB, envia o texto pela serial
-      if (isRealMicrobitConnected && serialWriter) {
-        const encoder = new TextEncoder();
-        serialWriter.write(encoder.encode(`LED:${iconName}\n`)).catch(() => {});
-      }
+      logSerial('Casa -> micro:bit', `LED:${iconName}`);
     }
 
     // Processador central de comandos da casa
     function executeCommand(rawCmd, source = 'Sistema') {
       const cmd = rawCmd.trim().toUpperCase();
       let feedbackIcon = null;
+      let canonicalCmd = cmd;
 
       switch (cmd) {
         case 'LUZ_SALA_ON':
           houseState.luzSala = true;
+          canonicalCmd = 'LUZ_SALA_ON';
           feedbackIcon = 'LAMPADA';
           break;
         case 'LUZ_SALA_OFF':
           houseState.luzSala = false;
+          canonicalCmd = 'LUZ_SALA_OFF';
           feedbackIcon = 'APAGADO';
           break;
         case 'LUZ_SALA_TOGGLE':
           houseState.luzSala = !houseState.luzSala;
+          canonicalCmd = houseState.luzSala ? 'LUZ_SALA_ON' : 'LUZ_SALA_OFF';
           feedbackIcon = houseState.luzSala ? 'LAMPADA' : 'APAGADO';
           break;
 
         case 'LUZ_QUARTO_ON':
           houseState.luzQuarto = true;
+          canonicalCmd = 'LUZ_QUARTO_ON';
           feedbackIcon = 'LAMPADA';
           break;
         case 'LUZ_QUARTO_OFF':
           houseState.luzQuarto = false;
+          canonicalCmd = 'LUZ_QUARTO_OFF';
           feedbackIcon = 'APAGADO';
           break;
         case 'LUZ_QUARTO_TOGGLE':
           houseState.luzQuarto = !houseState.luzQuarto;
+          canonicalCmd = houseState.luzQuarto ? 'LUZ_QUARTO_ON' : 'LUZ_QUARTO_OFF';
           feedbackIcon = houseState.luzQuarto ? 'LAMPADA' : 'APAGADO';
           break;
 
         case 'LUZ_COZINHA_ON':
           houseState.luzCozinha = true;
+          canonicalCmd = 'LUZ_COZINHA_ON';
           feedbackIcon = 'LAMPADA';
           break;
         case 'LUZ_COZINHA_OFF':
           houseState.luzCozinha = false;
+          canonicalCmd = 'LUZ_COZINHA_OFF';
           feedbackIcon = 'APAGADO';
           break;
         case 'LUZ_COZINHA_TOGGLE':
           houseState.luzCozinha = !houseState.luzCozinha;
+          canonicalCmd = houseState.luzCozinha ? 'LUZ_COZINHA_ON' : 'LUZ_COZINHA_OFF';
           feedbackIcon = houseState.luzCozinha ? 'LAMPADA' : 'APAGADO';
           break;
 
         case 'LUZ_EXTERNA_ON':
         case 'ESCURO':
           houseState.luzExterna = true;
+          canonicalCmd = 'LUZ_EXTERNA_ON';
           feedbackIcon = 'LUA';
           break;
         case 'LUZ_EXTERNA_OFF':
         case 'CLARO':
           houseState.luzExterna = false;
+          canonicalCmd = 'LUZ_EXTERNA_OFF';
           feedbackIcon = 'SOL';
           break;
         case 'LUZ_EXTERNA_TOGGLE':
           houseState.luzExterna = !houseState.luzExterna;
+          canonicalCmd = houseState.luzExterna ? 'LUZ_EXTERNA_ON' : 'LUZ_EXTERNA_OFF';
           feedbackIcon = houseState.luzExterna ? 'LAMPADA' : 'SOL';
           break;
 
         case 'AR_ON':
         case 'TEMP_ALTA':
           houseState.ar = true;
+          canonicalCmd = 'AR_ON';
           feedbackIcon = 'FLOCO';
           break;
         case 'AR_OFF':
         case 'TEMP_OK':
           houseState.ar = false;
+          canonicalCmd = 'AR_OFF';
           feedbackIcon = 'CORACAO';
           break;
         case 'AR_TOGGLE':
           houseState.ar = !houseState.ar;
+          canonicalCmd = houseState.ar ? 'AR_ON' : 'AR_OFF';
           feedbackIcon = houseState.ar ? 'FLOCO' : 'APAGADO';
           break;
 
         case 'TV_TOGGLE':
           houseState.tv = !houseState.tv;
+          canonicalCmd = houseState.tv ? 'TV_ON' : 'TV_OFF';
           feedbackIcon = houseState.tv ? 'CORACAO' : 'APAGADO';
           break;
         case 'TV_ON':
           houseState.tv = true;
+          canonicalCmd = 'TV_ON';
           feedbackIcon = 'CORACAO';
           break;
         case 'TV_OFF':
           houseState.tv = false;
+          canonicalCmd = 'TV_OFF';
           feedbackIcon = 'APAGADO';
           break;
 
         case 'PERSIANA_TOGGLE':
           houseState.persianaAberta = !houseState.persianaAberta;
+          canonicalCmd = houseState.persianaAberta ? 'PERSIANA_ABRIR' : 'PERSIANA_FECHAR';
           feedbackIcon = houseState.persianaAberta ? 'SOL' : 'LUA';
           break;
         case 'PERSIANA_ABRIR':
           houseState.persianaAberta = true;
+          canonicalCmd = 'PERSIANA_ABRIR';
           feedbackIcon = 'SOL';
           break;
         case 'PERSIANA_FECHAR':
           houseState.persianaAberta = false;
+          canonicalCmd = 'PERSIANA_FECHAR';
           feedbackIcon = 'LUA';
           break;
 
         case 'CAFE_TOGGLE':
           houseState.cafeteira = !houseState.cafeteira;
+          canonicalCmd = houseState.cafeteira ? 'CAFE_ON' : 'CAFE_OFF';
           feedbackIcon = houseState.cafeteira ? 'CORACAO' : 'APAGADO';
           break;
         case 'CAFE_ON':
           houseState.cafeteira = true;
+          canonicalCmd = 'CAFE_ON';
           feedbackIcon = 'CORACAO';
           break;
         case 'CAFE_OFF':
           houseState.cafeteira = false;
+          canonicalCmd = 'CAFE_OFF';
           feedbackIcon = 'APAGADO';
           break;
 
@@ -1157,6 +1253,7 @@
           houseState.luzQuarto = true;
           houseState.luzCozinha = true;
           houseState.luzExterna = true;
+          canonicalCmd = 'TODAS_LUZES_ON';
           feedbackIcon = 'SOL';
           break;
         case 'TODAS_LUZES_OFF':
@@ -1164,32 +1261,39 @@
           houseState.luzQuarto = false;
           houseState.luzCozinha = false;
           houseState.luzExterna = false;
+          canonicalCmd = 'TODAS_LUZES_OFF';
           feedbackIcon = 'APAGADO';
           break;
 
         case 'PORTA_ABRIR':
           houseState.portaTrancada = false;
+          canonicalCmd = 'PORTA_ABRIR';
           feedbackIcon = 'CADEADO_ABERTO';
           break;
         case 'PORTA_TRANCAR':
           houseState.portaTrancada = true;
+          canonicalCmd = 'PORTA_TRANCAR';
           feedbackIcon = 'CADEADO_FECHADO';
           break;
         case 'PORTA_TOGGLE':
           houseState.portaTrancada = !houseState.portaTrancada;
+          canonicalCmd = houseState.portaTrancada ? 'PORTA_TRANCAR' : 'PORTA_ABRIR';
           feedbackIcon = houseState.portaTrancada ? 'CADEADO_FECHADO' : 'CADEADO_ABERTO';
           break;
 
         case 'ALARME_ON':
           houseState.alarme = true;
+          canonicalCmd = 'ALARME_ON';
           feedbackIcon = 'EXCLAMACAO';
           break;
         case 'ALARME_OFF':
           houseState.alarme = false;
+          canonicalCmd = 'ALARME_OFF';
           feedbackIcon = 'CORACAO';
           break;
         case 'ALARME_TOGGLE':
           houseState.alarme = !houseState.alarme;
+          canonicalCmd = houseState.alarme ? 'ALARME_ON' : 'ALARME_OFF';
           feedbackIcon = houseState.alarme ? 'EXCLAMACAO' : 'CORACAO';
           break;
 
@@ -1198,6 +1302,7 @@
           houseState.luzSala = !anyLit;
           houseState.luzQuarto = !anyLit;
           houseState.luzCozinha = !anyLit;
+          canonicalCmd = !anyLit ? 'TODAS_LUZES_ON' : 'TODAS_LUZES_OFF';
           feedbackIcon = !anyLit ? 'LAMPADA' : 'APAGADO';
           break;
         }
@@ -1215,6 +1320,7 @@
           houseState.persianaAberta = false;
           houseState.portaTrancada = true;
           houseState.alarme = false;
+          canonicalCmd = cmd;
           feedbackIcon = 'LUA';
           document.getElementById('house-mode-badge').textContent = cmd === 'MODO_NOITE' ? 'Modo Noite 🌙' : 'Tudo Desligado';
           break;
@@ -1230,6 +1336,7 @@
           houseState.persianaAberta = true;
           houseState.portaTrancada = false;
           houseState.alarme = false;
+          canonicalCmd = cmd;
           feedbackIcon = 'SOL';
           document.getElementById('house-mode-badge').textContent = cmd === 'MODO_DIA' ? 'Modo Dia ☀️' : 'Tudo Ligado';
           break;
@@ -1239,9 +1346,8 @@
           return;
       }
 
-      if (source === 'Casa') {
-        logSerial('Casa -> micro:bit', `CMD: ${cmd}`);
-      }
+      // Envia o comando final normalizado tanto pelo Serial do Navegador quanto pelo Web Serial (USB)
+      transmitSerialPacket(canonicalCmd, source);
 
       updateHouseUI();
       if (feedbackIcon) {
@@ -1637,9 +1743,17 @@
     // -----------------------------------------------------------------------
     // 8. CONEXÃO REAL COM MICRO:BIT VIA WEB SERIAL API (OPCIONAL)
     // -----------------------------------------------------------------------
+    async function toggleRealMicrobit() {
+      if (isRealMicrobitConnected) {
+        await disconnectRealMicrobit();
+      } else {
+        await connectRealMicrobit();
+      }
+    }
+
     async function connectRealMicrobit() {
       if (!('serial' in navigator)) {
-        showToast('Web Serial API disponível apenas no Chrome/Edge desktop. Continue no Modo Virtual!', 'warning');
+        showToast('Web Serial API disponível apenas no Chrome/Edge desktop (fora de iframe bloqueado). Continue no Modo Virtual!', 'warning');
         return;
       }
 
@@ -1651,31 +1765,70 @@
         serialWriter = serialPort.writable.getWriter();
 
         document.getElementById('connection-dot').className = 'w-2 h-2 rounded-full bg-cyan-400 animate-pulse';
-        document.getElementById('connection-status').textContent = 'micro:bit Real Conectado (USB)';
-        document.getElementById('connection-status').className = 'text-xs font-medium text-cyan-400';
-        document.getElementById('usb-btn-label').textContent = 'micro:bit USB Conectado';
+        document.getElementById('connection-status').textContent = 'Web Serial USB + Virtual Ativos';
+        document.getElementById('connection-status').className = 'text-[11px] font-medium text-cyan-400';
 
-        logSerial('Sistema', 'Placa micro:bit física conectada a 115200 baud!');
-        showToast('micro:bit conectado via USB com sucesso!', 'success');
+        const usbLabel = document.getElementById('usb-btn-label');
+        const usbBtn = document.getElementById('btn-usb-serial');
+        if (usbLabel) usbLabel.textContent = 'USB Conectado';
+        if (usbBtn) {
+          usbBtn.classList.add('bg-emerald-500/20', 'border-emerald-500/50', 'text-emerald-300');
+          usbBtn.classList.remove('bg-slate-800', 'text-cyan-300');
+        }
+
+        logSerial('Sistema', 'Web Serial USB conectado a 115200 baud! Comandos serão enviados ao navegador e à placa.');
+        showToast('micro:bit conectado via Web Serial (USB)!', 'success');
 
         readSerialLoop();
       } catch (err) {
         if (err.name !== 'NotFoundError') {
-          showToast('Não foi possível conectar via USB. Modo Virtual segue ativo.', 'warning');
+          showToast('Não foi possível conectar via Web Serial USB. Modo Virtual segue ativo.', 'warning');
         }
       }
+    }
+
+    async function disconnectRealMicrobit() {
+      isRealMicrobitConnected = false;
+      try {
+        if (serialReader) {
+          await serialReader.cancel().catch(() => {});
+          serialReader = null;
+        }
+        if (serialWriter) {
+          serialWriter.releaseLock();
+          serialWriter = null;
+        }
+        if (serialPort) {
+          await serialPort.close().catch(() => {});
+          serialPort = null;
+        }
+      } catch (e) {}
+
+      document.getElementById('connection-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+      document.getElementById('connection-status').textContent = 'Modo Virtual Ativo';
+      document.getElementById('connection-status').className = 'text-[11px] font-medium text-emerald-400';
+
+      const usbLabel = document.getElementById('usb-btn-label');
+      const usbBtn = document.getElementById('btn-usb-serial');
+      if (usbLabel) usbLabel.textContent = 'Web Serial (USB)';
+      if (usbBtn) {
+        usbBtn.classList.remove('bg-emerald-500/20', 'border-emerald-500/50', 'text-emerald-300');
+        usbBtn.classList.add('bg-slate-800', 'text-cyan-300');
+      }
+
+      logSerial('Sistema', 'Web Serial USB desconectado. Continuando apenas no Serial do Navegador.');
     }
 
     async function readSerialLoop() {
       if (!serialPort || !serialPort.readable) return;
       const decoder = new TextDecoderStream();
       serialPort.readable.pipeTo(decoder.writable).catch(() => {});
-      const reader = decoder.readable.getReader();
+      serialReader = decoder.readable.getReader();
       let buffer = '';
 
       try {
-        while (true) {
-          const { value, done } = await reader.read();
+        while (isRealMicrobitConnected) {
+          const { value, done } = await serialReader.read();
           if (done) break;
           buffer += value;
           const lines = buffer.split(/\r?\n/);
@@ -1688,9 +1841,14 @@
           }
         }
       } catch (err) {
-        logSerial('Sistema', 'Conexão USB encerrada. Voltando ao Modo Virtual.');
+        if (isRealMicrobitConnected) {
+          await disconnectRealMicrobit();
+        }
       } finally {
-        reader.releaseLock();
+        if (serialReader) {
+          try { serialReader.releaseLock(); } catch (e) {}
+          serialReader = null;
+        }
       }
     }
 
