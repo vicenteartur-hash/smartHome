@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Casa Inteligente + micro:bit Virtual</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Estilos personalizados para efeitos de iluminação, LEDs e animações IoT */
+    body {
+      background-color: #020617;
+      color: #f8fafc;
+    }
+
+    /* LED da Matriz 5x5 do micro:bit */
+    .mb-led {
+      background-color: #271518;
+      border: 1px solid #3f1d22;
+      transition: all 0.12s ease;
+    }
+    .mb-led.on {
+      background-color: #ff2a44;
+      border-color: #ff8090;
+      box-shadow: 0 0 8px #ff2a44, 0 0 14px rgba(255, 42, 68, 0.75);
+    }
+
+    /* Botões físicos do micro:bit */
+    .mb-btn {
+      box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.2), 0 3px 0 #1e293b;
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    .mb-btn:active {
+      transform: translateY(2px);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 0 #1e293b;
+    }
+
+    /* Iluminação quente nos cômodos */
+    .room-lit {
+      background: radial-gradient(circle at 50% 25%, rgba(251, 191, 36, 0.22) 0%, rgba(15, 23, 42, 0.92) 78%);
+      border-color: rgba(251, 191, 36, 0.45) !important;
+      box-shadow: inset 0 0 24px rgba(251, 191, 36, 0.1);
+    }
+    .room-dark {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(2, 6, 23, 0.98) 100%);
+      border-color: rgba(51, 65, 85, 0.7) !important;
+    }
+
+    /* Brilho azulado da TV */
+    .tv-glow {
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), inset 0 0 10px rgba(56, 189, 248, 0.4);
+    }
+
+    /* Animação de fluxo de ar frio do Ar-Condicionado */
+    @keyframes airFlow {
+      0% { transform: translateY(0) scaleX(0.95); opacity: 0.2; }
+      50% { opacity: 0.9; }
+      100% { transform: translateY(10px) scaleX(1.05); opacity: 0; }
+    }
+    .ac-wind {
+      animation: airFlow 1.4s infinite ease-in-out;
+    }
+
+    /* Animação de vapor da cafeteira */
+    @keyframes steamRise {
+      0% { transform: translateY(4px); opacity: 0; }
+      50% { opacity: 0.85; }
+      100% { transform: translateY(-6px); opacity: 0; }
+    }
+    .coffee-steam {
+      animation: steamRise 1.5s infinite ease-in-out;
+    }
+
+    /* Animação de alarme na borda da casa */
+    @keyframes alarmPulse {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.9), 0 0 28px rgba(239, 68, 68, 0.55); border-color: #ef4444; }
+      50% { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2), 0 0 8px rgba(239, 68, 68, 0.15); border-color: #7f1d1d; }
+    }
+    .house-alarm-active {
+      animation: alarmPulse 0.9s infinite;
+    }
+
+    /* Pulso do microfone ouvindo */
+    @keyframes micPulse {
+      0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      70% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+    .mic-listening {
+      animation: micPulse 1.4s infinite;
+    }
+
+    /* Scrollbar discreta para o console serial */
+    .serial-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .serial-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+      border-radius: 8px;
+    }
+    .serial-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body class="min-h-screen font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200 flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- 1. BARRA SUPERIOR: TÍTULO, CONEXÃO E COMANDOS DE VOZ                  -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3 shadow-lg">
+    <div class="max-w-7xl mx-auto flex flex-col gap-3">
+      <!-- Linha 1: Logo, Status e Botão USB + Microfone -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">
+              Casa Inteligente <span class="text-cyan-400">+ micro:bit Virtual</span>
+            </h1>
+            <div class="flex items-center gap-2 mt-0.5">
+              <span id="connection-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span id="connection-status" class="text-xs font-medium text-emerald-400">Modo Virtual Ativo</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controles de Conexão Real e Microfone -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-voice-guide"
+            onclick="openVoiceGuideModal()"
+            class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs sm:text-sm font-medium flex items-center gap-1.5 transition active:scale-95"
+            title="Abrir lista completa de comandos de voz (Ligar vs. Desligar)"
+          >
+            <span>📋</span>
+            <span>Comandos de Voz</span>
+          </button>
+
+          <button
+            id="btn-connect-usb"
+            onclick="connectRealMicrobit()"
+            class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium flex items-center gap-2 transition active:scale-95"
+            title="Conectar uma placa micro:bit física via cabo USB (Web Serial API)"
+          >
+            <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+            </svg>
+            <span id="usb-btn-label">Conectar micro:bit Real via USB</span>
+          </button>
+
+          <button
+            id="btn-voice"
+            onclick="toggleVoiceRecognition()"
+            class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition active:scale-95"
+          >
+            <svg id="mic-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+            </svg>
+            <span id="voice-btn-label">Falar Comando (PT-BR)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Linha 2: Transcrição em Tempo Real + Chips Rápidos -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+        <!-- Transcrição + Entrada Manual (Fallback para quando o Google Sites bloqueia o microfone) -->
+        <form onsubmit="handleTypedVoiceCommand(event)" class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 focus-within:border-cyan-500/60 rounded-xl px-3 py-1.5 min-w-[260px] flex-1">
+          <span class="text-[11px] uppercase tracking-wider font-semibold text-slate-400 shrink-0">Voz:</span>
+          <input
+            id="voice-text-input"
+            type="text"
+            placeholder="Fale no microfone ou digite aqui (ex: ligar luz da sala)..."
+            class="flex-1 bg-transparent text-xs sm:text-sm text-cyan-300 font-mono placeholder-slate-500 focus:outline-none min-w-0"
+          />
+          <span id="voice-transcript" class="hidden"></span>
+          <button
+            type="submit"
+            class="px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-white text-[11px] font-semibold shrink-0 transition active:scale-95"
+            title="Executar frase como comando de voz"
+          >
+            Executar
+          </button>
+        </form>
+
+        <!-- Chips Rápidos de Teste (Pares Ligar / Desligar + Globais) -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] text-slate-400 mr-1 hidden sm:inline">Testar:</span>
+          <button onclick="processVoiceCommand('ligar luz da sala')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 border border-slate-700 text-xs text-slate-300 transition">Ligar Sala</button>
+          <button onclick="processVoiceCommand('desligar luz da sala')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 hover:text-white border border-slate-700 text-xs text-slate-400 transition">Desligar Sala</button>
+          <button onclick="processVoiceCommand('ligar ar condicionado')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-cyan-500/20 hover:text-cyan-300 border border-slate-700 text-xs text-slate-300 transition">Ligar Ar</button>
+          <button onclick="processVoiceCommand('desligar ar condicionado')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 hover:text-white border border-slate-700 text-xs text-slate-400 transition">Desligar Ar</button>
+          <button onclick="processVoiceCommand('ligar tudo')" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition">Ligar Tudo</button>
+          <button onclick="processVoiceCommand('desligar tudo')" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 font-medium transition">Desligar Tudo</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CONTEÚDO PRINCIPAL: 2 COLUNAS RESPONSIVAS                             -->
+  <!-- ===================================================================== -->
+  <main class="max-w-7xl w-full mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+
+    <!-- =================================================================== -->
+    <!-- 2. COLUNA ESQUERDA: MICRO:BIT VIRTUAL + SENSORES + CONSOLE SERIAL   -->
+    <!-- =================================================================== -->
+    <section class="lg:col-span-5 flex flex-col gap-5">
+
+      <!-- CARD DA PLACA BBC MICRO:BIT V2 VIRTUAL -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+              BBC micro:bit v2 Virtual
+            </h2>
+            <p class="text-xs text-slate-400">Clique nos botões A, B, A+B ou no logo dourado</p>
+          </div>
+          <span id="mb-led-label" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-slate-800 text-rose-400 border border-slate-700">
+            LED: CORAÇÃO
+          </span>
+        </div>
+
+        <!-- DESENHO INTERATIVO DA PLACA MICRO:BIT V2 -->
+        <div class="relative mx-auto max-w-[340px] bg-[#161922] rounded-[24px] border-2 border-slate-700 p-4 pb-0 shadow-2xl select-none overflow-hidden">
+          <!-- Faixa decorativa superior estilo micro:bit -->
+          <div class="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-cyan-400 via-emerald-400 to-amber-400 opacity-85"></div>
+
+          <!-- Topo: Microfone LED indicador + Logo Dourado Sensível ao Toque -->
+          <div class="flex items-center justify-between mt-1 mb-3 px-2">
+            <!-- Indicador de microfone v2 -->
+            <div class="flex items-center gap-1.5" title="Microfone embutido v2">
+              <div id="mb-mic-led" class="w-2 h-2 rounded-full bg-slate-700 transition-all"></div>
+              <span class="text-[9px] font-mono text-slate-400 uppercase">MIC</span>
+            </div>
+
+            <!-- Logo Dourado Sensível ao Toque -->
+            <button
+              onclick="microbitSend('ALARME_TOGGLE')"
+              title="Logo sensível ao toque: envia ALARME_TOGGLE"
+              class="group relative px-4 py-1 rounded-full bg-gradient-to-b from-amber-300 via-yellow-500 to-amber-600 border border-amber-200 shadow-md hover:brightness-110 active:scale-95 transition flex items-center gap-1.5"
+            >
+              <span class="w-2 h-2 rounded-full bg-[#161922]"></span>
+              <span class="w-2 h-2 rounded-full bg-[#161922]"></span>
+              <span class="sr-only">Logo Toque micro:bit</span>
+            </button>
+
+            <span class="text-[10px] font-bold tracking-widest text-slate-400">v2</span>
+          </div>
+
+          <!-- Corpo Central: Botão A | Matriz 5x5 LEDs | Botão B -->
+          <div class="flex items-center justify-between gap-3 px-1 my-2">
+            <!-- Botão Físico A -->
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-xs font-extrabold text-cyan-400">A</span>
+              <button
+                onclick="microbitSend('LUZ_SALA_TOGGLE')"
+                title="Botão A: envia LUZ_SALA_TOGGLE"
+                class="mb-btn w-10 h-10 rounded-xl bg-slate-800 border-2 border-slate-600 flex items-center justify-center hover:border-cyan-400"
+              >
+                <span class="w-5 h-5 rounded-full bg-slate-950 border border-slate-500"></span>
+              </button>
+            </div>
+
+            <!-- Matriz de LEDs 5x5 -->
+            <div id="mb-matrix" class="grid grid-cols-5 gap-2 p-2.5 bg-black/70 rounded-xl border border-slate-800">
+              <!-- 25 LEDs gerados via JS -->
+            </div>
+
+            <!-- Botão Físico B -->
+            <div class="flex flex-col items-center gap-1">
+              <span class="text-xs font-extrabold text-emerald-400">B</span>
+              <button
+                onclick="microbitSend('PORTA_TOGGLE')"
+                title="Botão B: envia PORTA_TOGGLE"
+                class="mb-btn w-10 h-10 rounded-xl bg-slate-800 border-2 border-slate-600 flex items-center justify-center hover:border-emerald-400"
+              >
+                <span class="w-5 h-5 rounded-full bg-slate-950 border border-slate-500"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Pinos Dourados Inferiores (Visual Realista) -->
+          <div class="mt-4 pt-2 border-t border-slate-800/80 flex items-end justify-between px-1">
+            <div class="flex flex-col items-center">
+              <span class="text-[9px] font-bold text-amber-300 mb-0.5">0</span>
+              <div class="w-8 h-7 rounded-t-lg bg-gradient-to-b from-amber-300 to-amber-500 border-x border-t border-amber-200 flex items-center justify-center">
+                <div class="w-3.5 h-3.5 rounded-full bg-[#161922] border border-amber-700"></div>
+              </div>
+            </div>
+            <div class="w-1.5 h-5 bg-amber-400/70 rounded-t"></div>
+            <div class="flex flex-col items-center">
+              <span class="text-[9px] font-bold text-amber-300 mb-0.5">1</span>
+              <div class="w-8 h-7 rounded-t-lg bg-gradient-to-b from-amber-300 to-amber-500 border-x border-t border-amber-200 flex items-center justify-center">
+                <div class="w-3.5 h-3.5 rounded-full bg-[#161922] border border-amber-700"></div>
+              </div>
+            </div>
+            <div class="w-1.5 h-5 bg-amber-400/70 rounded-t"></div>
+            <div class="flex flex-col items-center">
+              <span class="text-[9px] font-bold text-amber-300 mb-0.5">2</span>
+              <div class="w-8 h-7 rounded-t-lg bg-gradient-to-b from-amber-300 to-amber-500 border-x border-t border-amber-200 flex items-center justify-center">
+                <div class="w-3.5 h-3.5 rounded-full bg-[#161922] border border-amber-700"></div>
+              </div>
+            </div>
+            <div class="w-1.5 h-5 bg-amber-400/70 rounded-t"></div>
+            <div class="flex flex-col items-center">
+              <span class="text-[9px] font-bold text-amber-300 mb-0.5">3V</span>
+              <div class="w-8 h-7 rounded-t-lg bg-gradient-to-b from-amber-300 to-amber-500 border-x border-t border-amber-200 flex items-center justify-center">
+                <div class="w-3.5 h-3.5 rounded-full bg-[#161922] border border-amber-700"></div>
+              </div>
+            </div>
+            <div class="w-1.5 h-5 bg-amber-400/70 rounded-t"></div>
+            <div class="flex flex-col items-center">
+              <span class="text-[9px] font-bold text-amber-300 mb-0.5">GND</span>
+              <div class="w-8 h-7 rounded-t-lg bg-gradient-to-b from-amber-300 to-amber-500 border-x border-t border-amber-200 flex items-center justify-center">
+                <div class="w-3.5 h-3.5 rounded-full bg-[#161922] border border-amber-700"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Botão Combinado A+B e Atalho Palma -->
+        <div class="mt-4 grid grid-cols-2 gap-2.5">
+          <button
+            onclick="microbitSend('MODO_NOITE')"
+            class="px-3 py-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-95"
+          >
+            <span class="px-1.5 py-0.5 rounded bg-indigo-500/30 font-mono text-[10px]">A+B</span>
+            Modo Noite
+          </button>
+
+          <button
+            onclick="triggerClapSensor()"
+            class="px-3 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-95"
+          >
+            <span>👏</span>
+            Bater Palma (Mic v2)
+          </button>
+        </div>
+      </div>
+
+      <!-- PAINEL DE SENSORES SIMULADOS -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+            Sensores da Placa
+          </h3>
+          <!-- Toggle Automação -->
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input id="auto-sensors-toggle" type="checkbox" checked class="sr-only peer" />
+            <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all relative peer-checked:bg-cyan-500"></div>
+            <span class="text-xs text-slate-300 font-medium">Automação</span>
+          </label>
+        </div>
+
+        <!-- Slider de Temperatura -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">🌡️ Temperatura Ambiente</span>
+            <span id="temp-display" class="font-mono font-bold text-cyan-400">24°C</span>
+          </div>
+          <input
+            id="slider-temp"
+            type="range"
+            min="10"
+            max="40"
+            value="24"
+            oninput="handleTempChange(this.value)"
+            class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+          />
+          <div class="flex justify-between text-[10px] text-slate-500">
+            <span>10°C</span>
+            <span>&lt;23°C Desliga AC | &gt;27°C Liga AC</span>
+            <span>40°C</span>
+          </div>
+        </div>
+
+        <!-- Slider de Luminosidade -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">☀️ Luminosidade Externa</span>
+            <span id="light-display" class="font-mono font-bold text-amber-400">180 / 255</span>
+          </div>
+          <input
+            id="slider-light"
+            type="range"
+            min="0"
+            max="255"
+            value="180"
+            oninput="handleLightChange(this.value)"
+            class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+          />
+          <div class="flex justify-between text-[10px] text-slate-500">
+            <span>0 (Escuro)</span>
+            <span>&lt;70 Acende Luz do Jardim</span>
+            <span>255 (Sol)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONSOLE SERIAL BIDIRECIONAL -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col flex-1 min-h-[220px]">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <span class="font-mono text-cyan-400">&gt;_</span>
+            Console Serial Bidirecional
+          </h3>
+          <button onclick="clearSerialLog()" class="text-[11px] text-slate-400 hover:text-white transition">Limpar</button>
+        </div>
+
+        <!-- Área de Logs -->
+        <div id="serial-console" class="serial-scroll flex-1 bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] space-y-1.5 overflow-y-auto max-h-48">
+          <!-- Mensagens inseridas via JS -->
+        </div>
+
+        <!-- Campo para enviar comando manual -->
+        <form onsubmit="handleManualSerial(event)" class="mt-2.5 flex gap-2">
+          <input
+            id="serial-input"
+            type="text"
+            placeholder="Ex: LUZ_SALA_ON, AR_ON, MODO_NOITE..."
+            class="flex-1 bg-slate-950 border border-slate-700 focus:border-cyan-500 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-slate-200 placeholder-slate-500"
+          />
+          <button
+            type="submit"
+            class="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition active:scale-95"
+          >
+            Enviar
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 3. COLUNA DIREITA: SIMULADOR VISUAL DA CASA INTELIGENTE             -->
+    <!-- =================================================================== -->
+    <section class="lg:col-span-7 flex flex-col gap-5">
+      <div id="house-container" class="bg-slate-900/90 border-2 border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl transition-all duration-300 flex-1 flex flex-col">
+        <!-- Cabeçalho da Casa -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              Planta Baixa Interativa
+              <span id="house-mode-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                Normal
+              </span>
+            </h2>
+            <p class="text-xs text-slate-400">Clique em qualquer dispositivo para controlar e enviar feedback ao micro:bit</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="executeCommand('ACENDER_TUDO', 'Casa')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-medium transition">
+              💡 Acender Tudo
+            </button>
+            <button onclick="executeCommand('APAGAR_TUDO', 'Casa')" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-medium transition">
+              🌙 Apagar Tudo
+            </button>
+          </div>
+        </div>
+
+        <!-- GRID DOS 4 CÔMODOS -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
+
+          <!-- CÔMODO 1: SALA DE ESTAR -->
+          <div id="room-sala" class="room-dark rounded-2xl border p-4 flex flex-col justify-between transition-all duration-500">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                🛋️ Sala de Estar
+              </span>
+              <span id="status-luz-sala" class="text-[11px] font-mono text-slate-500">OFF</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <!-- Luz da Sala -->
+              <button onclick="executeCommand('LUZ_SALA_TOGGLE', 'Casa')" id="dev-luz-sala" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">💡</span>
+                <span class="text-[11px] font-semibold text-slate-200">Luz</span>
+              </button>
+
+              <!-- TV -->
+              <button onclick="executeCommand('TV_TOGGLE', 'Casa')" id="dev-tv" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">📺</span>
+                <span class="text-[11px] font-semibold text-slate-200">Smart TV</span>
+              </button>
+
+              <!-- Ar-Condicionado -->
+              <button onclick="executeCommand('AR_TOGGLE', 'Casa')" id="dev-ar" class="relative overflow-hidden p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">❄️</span>
+                <span id="ac-label" class="text-[11px] font-semibold text-slate-200">Ar (Off)</span>
+                <!-- Fluxo de ar animado -->
+                <div id="ac-wind-fx" class="hidden absolute bottom-1 inset-x-2 flex justify-center gap-1 text-[10px] text-cyan-300 ac-wind">
+                  <span>〰️</span><span>〰️</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- CÔMODO 2: QUARTO -->
+          <div id="room-quarto" class="room-dark rounded-2xl border p-4 flex flex-col justify-between transition-all duration-500">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                🛏️ Quarto
+              </span>
+              <span id="status-luz-quarto" class="text-[11px] font-mono text-slate-500">OFF</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <!-- Luz do Quarto -->
+              <button onclick="executeCommand('LUZ_QUARTO_TOGGLE', 'Casa')" id="dev-luz-quarto" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">💡</span>
+                <span class="text-[11px] font-semibold text-slate-200">Luz Quarto</span>
+              </button>
+
+              <!-- Persiana / Cortina -->
+              <button onclick="executeCommand('PERSIANA_TOGGLE', 'Casa')" id="dev-persiana" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">🪟</span>
+                <span id="label-persiana" class="text-[11px] font-semibold text-slate-200">Persiana: Aberta</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- CÔMODO 3: COZINHA -->
+          <div id="room-cozinha" class="room-dark rounded-2xl border p-4 flex flex-col justify-between transition-all duration-500">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                🍳 Cozinha
+              </span>
+              <span id="status-luz-cozinha" class="text-[11px] font-mono text-slate-500">OFF</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <!-- Luz da Cozinha -->
+              <button onclick="executeCommand('LUZ_COZINHA_TOGGLE', 'Casa')" id="dev-luz-cozinha" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">💡</span>
+                <span class="text-[11px] font-semibold text-slate-200">Luz Cozinha</span>
+              </button>
+
+              <!-- Cafeteira Inteligente -->
+              <button onclick="executeCommand('CAFE_TOGGLE', 'Casa')" id="dev-cafe" class="relative overflow-hidden p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <div id="coffee-steam-fx" class="hidden absolute top-1 text-[10px] text-amber-300 coffee-steam">♨️</div>
+                <span class="text-2xl">☕</span>
+                <span id="label-cafe" class="text-[11px] font-semibold text-slate-200">Cafeteira: Off</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- CÔMODO 4: ENTRADA & JARDIM -->
+          <div id="room-jardim" class="room-dark rounded-2xl border p-4 flex flex-col justify-between transition-all duration-500">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                🌿 Entrada &amp; Jardim
+              </span>
+              <span id="status-alarme-badge" class="text-[11px] font-mono text-emerald-400">SEGURO</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <!-- Luz Externa / Jardim -->
+              <button onclick="executeCommand('LUZ_EXTERNA_TOGGLE', 'Casa')" id="dev-luz-externa" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">🏮</span>
+                <span class="text-[11px] font-semibold text-slate-200">Jardim</span>
+              </button>
+
+              <!-- Porta Inteligente -->
+              <button onclick="executeCommand('PORTA_TOGGLE', 'Casa')" id="dev-porta" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-emerald-500/50 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span id="icon-porta" class="text-2xl">🔒</span>
+                <span id="label-porta" class="text-[11px] font-semibold text-emerald-300">Trancada</span>
+              </button>
+
+              <!-- Alarme Residencial -->
+              <button onclick="executeCommand('ALARME_TOGGLE', 'Casa')" id="dev-alarme" class="p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 flex flex-col items-center gap-1.5 transition active:scale-95">
+                <span class="text-2xl">🚨</span>
+                <span id="label-alarme" class="text-[11px] font-semibold text-slate-200">Alarme: Off</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: GUIA INTERATIVO DE COMANDOS DE VOZ (LIGAR VS. DESLIGAR) -->
+  <div id="voice-guide-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeVoiceGuideModal()">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Cabeçalho do Modal -->
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/95">
+        <div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span>🎙️</span> Guia de Comandos de Voz (PT-BR)
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Clique em qualquer comando abaixo para simular que você falou a frase.</p>
+        </div>
+        <button onclick="closeVoiceGuideModal()" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition" aria-label="Fechar">
+          ✕
+        </button>
+      </div>
+
+      <!-- Tabela de Comandos Simétricos -->
+      <div class="p-4 sm:p-5 overflow-y-auto serial-scroll">
+        <div class="grid grid-cols-2 gap-3 mb-2 px-1 text-[11px] font-bold uppercase tracking-wider">
+          <div class="text-emerald-400">🟢 Ligar / Ativar / Abrir</div>
+          <div class="text-rose-400">🔴 Desligar / Desativar / Fechar</div>
+        </div>
+
+        <div class="space-y-2 text-xs">
+          <!-- Par: Sala -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('acender luz da sala')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">💡 "Acender / Ligar luz da sala"</button>
+            <button onclick="simulateVoiceFromModal('desligar luz da sala')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">💡 "Apagar / Desligar luz da sala"</button>
+          </div>
+          <!-- Par: Quarto -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('acender luz do quarto')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">🛏️ "Acender / Ligar luz do quarto"</button>
+            <button onclick="simulateVoiceFromModal('desligar luz do quarto')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🛏️ "Apagar / Desligar luz do quarto"</button>
+          </div>
+          <!-- Par: Cozinha -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('acender luz da cozinha')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">🍳 "Acender / Ligar luz da cozinha"</button>
+            <button onclick="simulateVoiceFromModal('desligar luz da cozinha')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🍳 "Apagar / Desligar luz da cozinha"</button>
+          </div>
+          <!-- Par: Jardim -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('acender luz do jardim')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">🏮 "Acender / Ligar luz do jardim"</button>
+            <button onclick="simulateVoiceFromModal('desligar luz do jardim')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🏮 "Apagar / Desligar luz do jardim"</button>
+          </div>
+          <!-- Par: Todas as Luzes -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('ligar todas as luzes')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">✨ "Acender / Ligar todas as luzes"</button>
+            <button onclick="simulateVoiceFromModal('desligar todas as luzes')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🌑 "Apagar / Desligar todas as luzes"</button>
+          </div>
+          <!-- Par: Ar-Condicionado -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('ligar ar condicionado')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">❄️ "Ligar ar / ar condicionado"</button>
+            <button onclick="simulateVoiceFromModal('desligar ar condicionado')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">❄️ "Desligar ar / ar condicionado"</button>
+          </div>
+          <!-- Par: Smart TV -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('ligar tv')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">📺 "Ligar TV / televisão"</button>
+            <button onclick="simulateVoiceFromModal('desligar tv')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">📺 "Desligar TV / televisão"</button>
+          </div>
+          <!-- Par: Cafeteira -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('ligar cafeteira')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">☕ "Ligar cafeteira"</button>
+            <button onclick="simulateVoiceFromModal('desligar cafeteira')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">☕ "Desligar cafeteira"</button>
+          </div>
+          <!-- Par: Persiana -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('abrir persiana')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">🪟 "Abrir persiana / cortina"</button>
+            <button onclick="simulateVoiceFromModal('fechar persiana')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🪟 "Fechar persiana / cortina"</button>
+          </div>
+          <!-- Par: Porta -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('abrir porta')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">🔓 "Abrir / Destrancar porta"</button>
+            <button onclick="simulateVoiceFromModal('fechar porta')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🔒 "Fechar / Trancar porta"</button>
+          </div>
+          <!-- Par: Alarme -->
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="simulateVoiceFromModal('ativar alarme')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/40 text-slate-200 transition">🚨 "Ativar / Ligar alarme"</button>
+            <button onclick="simulateVoiceFromModal('desativar alarme')" class="text-left px-3 py-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-200 transition">🛡️ "Desativar / Desligar alarme"</button>
+          </div>
+          <!-- Par: Globais -->
+          <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+            <button onclick="simulateVoiceFromModal('ligar tudo')" class="text-left px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold transition">☀️ "Ligar tudo / Modo dia"</button>
+            <button onclick="simulateVoiceFromModal('desligar tudo')" class="text-left px-3 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-semibold transition">🌙 "Desligar tudo / Modo noite"</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICAÇÃO (Substitui alert/confirm) -->
+  <div id="toast-container" class="fixed bottom-24 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- BOTÃO FLUTUANTE (FAB) + PAINEL EXPANSÍVEL (COLLAPSIBLE / ACCORDION)   -->
+  <!-- ===================================================================== -->
+  <div class="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-3">
+    <!-- Painel Expansível Flutuante -->
+    <div
+      id="fab-commands-panel"
+      class="hidden w-[330px] sm:w-[370px] max-h-[70vh] bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200"
+    >
+      <!-- Cabeçalho do Painel -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/60">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+            <span>🎙️</span> Lista de Comandos
+          </h3>
+          <p class="text-[11px] text-slate-400">Expanda um cômodo e clique para testar</p>
+        </div>
+        <button
+          onclick="toggleFabPanel(false)"
+          class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center text-xs transition"
+          title="Fechar lista"
+          aria-label="Fechar lista de comandos"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- Lista Sanfona (Collapsible / Accordion estilo Materialize) -->
+      <div class="p-3 overflow-y-auto serial-scroll space-y-2 text-xs">
+
+        <!-- Accordion 1: Sala de Estar -->
+        <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/50">
+          <button
+            onclick="toggleAccordion('acc-sala')"
+            class="w-full px-3 py-2.5 flex items-center justify-between text-left font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+          >
+            <span class="flex items-center gap-2">🛋️ Sala de Estar</span>
+            <span id="icon-acc-sala" class="text-slate-400 transition-transform duration-200">▾</span>
+          </button>
+          <div id="acc-sala" class="px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-slate-800/80">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="processVoiceCommand('ligar luz da sala')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">💡 Ligar luz sala</button>
+              <button onclick="processVoiceCommand('desligar luz da sala')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">💡 Desligar luz sala</button>
+              <button onclick="processVoiceCommand('ligar tv')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">📺 Ligar TV</button>
+              <button onclick="processVoiceCommand('desligar tv')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">📺 Desligar TV</button>
+              <button onclick="processVoiceCommand('ligar ar condicionado')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">❄️ Ligar ar</button>
+              <button onclick="processVoiceCommand('desligar ar condicionado')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">❄️ Desligar ar</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Accordion 2: Quarto -->
+        <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/50">
+          <button
+            onclick="toggleAccordion('acc-quarto')"
+            class="w-full px-3 py-2.5 flex items-center justify-between text-left font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+          >
+            <span class="flex items-center gap-2">🛏️ Quarto</span>
+            <span id="icon-acc-quarto" class="text-slate-400 transition-transform duration-200 -rotate-90">▾</span>
+          </button>
+          <div id="acc-quarto" class="hidden px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-slate-800/80">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="processVoiceCommand('ligar luz do quarto')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">💡 Ligar luz quarto</button>
+              <button onclick="processVoiceCommand('desligar luz do quarto')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">💡 Desligar luz quarto</button>
+              <button onclick="processVoiceCommand('abrir persiana')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">🪟 Abrir persiana</button>
+              <button onclick="processVoiceCommand('fechar persiana')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">🪟 Fechar persiana</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Accordion 3: Cozinha -->
+        <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/50">
+          <button
+            onclick="toggleAccordion('acc-cozinha')"
+            class="w-full px-3 py-2.5 flex items-center justify-between text-left font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+          >
+            <span class="flex items-center gap-2">🍳 Cozinha</span>
+            <span id="icon-acc-cozinha" class="text-slate-400 transition-transform duration-200 -rotate-90">▾</span>
+          </button>
+          <div id="acc-cozinha" class="hidden px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-slate-800/80">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="processVoiceCommand('ligar luz da cozinha')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">💡 Ligar luz cozinha</button>
+              <button onclick="processVoiceCommand('desligar luz da cozinha')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">💡 Desligar luz cozinha</button>
+              <button onclick="processVoiceCommand('ligar cafeteira')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">☕ Ligar cafeteira</button>
+              <button onclick="processVoiceCommand('desligar cafeteira')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">☕ Desligar cafeteira</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Accordion 4: Entrada & Jardim -->
+        <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/50">
+          <button
+            onclick="toggleAccordion('acc-jardim')"
+            class="w-full px-3 py-2.5 flex items-center justify-between text-left font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+          >
+            <span class="flex items-center gap-2">🌿 Entrada &amp; Jardim</span>
+            <span id="icon-acc-jardim" class="text-slate-400 transition-transform duration-200 -rotate-90">▾</span>
+          </button>
+          <div id="acc-jardim" class="hidden px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-slate-800/80">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="processVoiceCommand('ligar luz do jardim')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">🏮 Ligar jardim</button>
+              <button onclick="processVoiceCommand('desligar luz do jardim')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">🏮 Desligar jardim</button>
+              <button onclick="processVoiceCommand('abrir porta')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">🔓 Abrir porta</button>
+              <button onclick="processVoiceCommand('fechar porta')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">🔒 Trancar porta</button>
+              <button onclick="processVoiceCommand('ativar alarme')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">🚨 Ativar alarme</button>
+              <button onclick="processVoiceCommand('desativar alarme')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">🛡️ Desativar alarme</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Accordion 5: Comandos Globais -->
+        <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/50">
+          <button
+            onclick="toggleAccordion('acc-globais')"
+            class="w-full px-3 py-2.5 flex items-center justify-between text-left font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+          >
+            <span class="flex items-center gap-2">⚡ Comandos Globais</span>
+            <span id="icon-acc-globais" class="text-slate-400 transition-transform duration-200 -rotate-90">▾</span>
+          </button>
+          <div id="acc-globais" class="hidden px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-slate-800/80">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="processVoiceCommand('ligar todas as luzes')" class="px-2 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-left transition">✨ Todas as luzes ON</button>
+              <button onclick="processVoiceCommand('desligar todas as luzes')" class="px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-left transition">🌑 Todas as luzes OFF</button>
+              <button onclick="processVoiceCommand('ligar tudo')" class="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold text-left transition">☀️ Ligar Tudo / Dia</button>
+              <button onclick="processVoiceCommand('desligar tudo')" class="px-2 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-semibold text-left transition">🌙 Desligar Tudo / Noite</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Botão Flutuante (FAB) -->
+    <button
+      id="fab-toggle-btn"
+      onclick="toggleFabPanel()"
+      class="w-14 h-14 rounded-full bg-gradient-to-br from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white shadow-2xl shadow-cyan-500/30 border border-cyan-300/40 flex items-center justify-center text-xl transition-transform active:scale-95"
+      title="Abrir/Fechar lista expansível de comandos"
+      aria-label="Abrir ou fechar lista de comandos"
+    >
+      <span id="fab-icon">📋</span>
+    </button>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LÓGICA JAVASCRIPT: MICRO:BIT VIRTUAL, CASA, VOZ E WEB SERIAL          -->
+  <!-- ===================================================================== -->
+  <script>
+    // -----------------------------------------------------------------------
+    // 1. ESTADO GLOBAL DA CASA INTELIGENTE
+    // -----------------------------------------------------------------------
+    const houseState = {
+      luzSala: false,
+      tv: false,
+      ar: false,
+      luzQuarto: false,
+      persianaAberta: true,
+      luzCozinha: false,
+      cafeteira: false,
+      luzExterna: false,
+      portaTrancada: true,
+      alarme: false,
+      temperatura: 24,
+      luminosidade: 180,
+    };
+
+    // Estado de conexão Web Serial (micro:bit real opcional)
+    let serialPort = null;
+    let serialWriter = null;
+    let isRealMicrobitConnected = false;
+
+    // -----------------------------------------------------------------------
+    // 2. MATRIZ DE LEDS 5x5 DO MICRO:BIT VIRTUAL (ÍCONES REAIS)
+    // -----------------------------------------------------------------------
+    const LED_ICONS = {
+      CORACAO: [
+        0,1,0,1,0,
+        1,1,1,1,1,
+        1,1,1,1,1,
+        0,1,1,1,0,
+        0,0,1,0,0,
+      ],
+      LAMPADA: [
+        0,1,1,1,0,
+        1,0,0,0,1,
+        1,0,1,0,1,
+        0,1,1,1,0,
+        0,0,1,0,0,
+      ],
+      SOL: [
+        1,0,1,0,1,
+        0,1,1,1,0,
+        1,1,1,1,1,
+        0,1,1,1,0,
+        1,0,1,0,1,
+      ],
+      FLOCO: [
+        1,0,1,0,1,
+        0,1,1,1,0,
+        1,1,0,1,1,
+        0,1,1,1,0,
+        1,0,1,0,1,
+      ],
+      CADEADO_FECHADO: [
+        0,1,1,1,0,
+        0,1,0,1,0,
+        1,1,1,1,1,
+        1,1,0,1,1,
+        1,1,1,1,1,
+      ],
+      CADEADO_ABERTO: [
+        0,1,1,1,0,
+        0,0,0,1,0,
+        1,1,1,1,1,
+        1,1,0,1,1,
+        1,1,1,1,1,
+      ],
+      EXCLAMACAO: [
+        0,0,1,0,0,
+        0,0,1,0,0,
+        0,0,1,0,0,
+        0,0,0,0,0,
+        0,0,1,0,0,
+      ],
+      LUA: [
+        0,1,1,1,0,
+        1,1,0,0,0,
+        1,1,0,0,0,
+        1,1,0,0,0,
+        0,1,1,1,0,
+      ],
+      ONDA_1: [
+        0,0,0,0,0,
+        0,0,1,0,0,
+        0,1,0,1,0,
+        0,0,1,0,0,
+        0,0,0,0,0,
+      ],
+      ONDA_2: [
+        0,1,1,1,0,
+        1,0,0,0,1,
+        1,0,1,0,1,
+        1,0,0,0,1,
+        0,1,1,1,0,
+      ],
+      APAGADO: [
+        0,0,0,0,0,
+        0,0,0,0,0,
+        0,0,0,0,0,
+        0,0,0,0,0,
+        0,0,0,0,0,
+      ],
+    };
+
+    // Inicializa os 25 LEDs no DOM
+    function initMatrix() {
+      const container = document.getElementById('mb-matrix');
+      container.innerHTML = '';
+      for (let i = 0; i < 25; i++) {
+        const led = document.createElement('div');
+        led.id = `led-${i}`;
+        led.className = 'mb-led w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-[3px]';
+        container.appendChild(led);
+      }
+      renderMatrix('CORACAO');
+    }
+
+    // Desenha um ícone na matriz 5x5
+    function renderMatrix(iconName) {
+      const pattern = LED_ICONS[iconName] || LED_ICONS.CORACAO;
+      for (let i = 0; i < 25; i++) {
+        const led = document.getElementById(`led-${i}`);
+        if (led) {
+          led.classList.toggle('on', pattern[i] === 1);
+        }
+      }
+      document.getElementById('mb-led-label').textContent = `LED: ${iconName}`;
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. CONSOLE SERIAL BIDIRECIONAL E TOASTS
+    // -----------------------------------------------------------------------
+    function logSerial(direction, message) {
+      const consoleEl = document.getElementById('serial-console');
+      const now = new Date();
+      const time = now.toTimeString().split(' ')[0];
+
+      let colorClass = 'text-cyan-300';
+      if (direction === 'Casa -> micro:bit') colorClass = 'text-amber-300';
+      if (direction === 'Voz -> Casa') colorClass = 'text-purple-300';
+      if (direction === 'Sistema') colorClass = 'text-emerald-300';
+
+      const line = document.createElement('div');
+      line.className = 'leading-relaxed break-all';
+      line.innerHTML = `<span class="text-slate-600">[${time}]</span> <span class="${colorClass} font-semibold">[${direction}]</span> <span class="text-slate-200">${escapeHtml(message)}</span>`;
+      consoleEl.appendChild(line);
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+
+    function clearSerialLog() {
+      document.getElementById('serial-console').innerHTML = '';
+      logSerial('Sistema', 'Console serial limpo.');
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-800 border-cyan-500/50 text-cyan-100',
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
+        warning: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-100',
+      };
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. COMUNICAÇÃO MICRO:BIT <-> CASA INTELIGENTE
+    // -----------------------------------------------------------------------
+    function microbitSend(cmd) {
+      logSerial('micro:bit -> Casa', cmd);
+      executeCommand(cmd, 'micro:bit');
+    }
+
+    function sendFeedbackToMicrobit(iconName) {
+      renderMatrix(iconName);
+      logSerial('Casa -> micro:bit', `LED: ${iconName}`);
+
+      // Se houver um micro:bit real conectado via USB, envia o texto pela serial
+      if (isRealMicrobitConnected && serialWriter) {
+        const encoder = new TextEncoder();
+        serialWriter.write(encoder.encode(`LED:${iconName}\n`)).catch(() => {});
+      }
+    }
+
+    // Processador central de comandos da casa
+    function executeCommand(rawCmd, source = 'Sistema') {
+      const cmd = rawCmd.trim().toUpperCase();
+      let feedbackIcon = null;
+
+      switch (cmd) {
+        case 'LUZ_SALA_ON':
+          houseState.luzSala = true;
+          feedbackIcon = 'LAMPADA';
+          break;
+        case 'LUZ_SALA_OFF':
+          houseState.luzSala = false;
+          feedbackIcon = 'APAGADO';
+          break;
+        case 'LUZ_SALA_TOGGLE':
+          houseState.luzSala = !houseState.luzSala;
+          feedbackIcon = houseState.luzSala ? 'LAMPADA' : 'APAGADO';
+          break;
+
+        case 'LUZ_QUARTO_ON':
+          houseState.luzQuarto = true;
+          feedbackIcon = 'LAMPADA';
+          break;
+        case 'LUZ_QUARTO_OFF':
+          houseState.luzQuarto = false;
+          feedbackIcon = 'APAGADO';
+          break;
+        case 'LUZ_QUARTO_TOGGLE':
+          houseState.luzQuarto = !houseState.luzQuarto;
+          feedbackIcon = houseState.luzQuarto ? 'LAMPADA' : 'APAGADO';
+          break;
+
+        case 'LUZ_COZINHA_ON':
+          houseState.luzCozinha = true;
+          feedbackIcon = 'LAMPADA';
+          break;
+        case 'LUZ_COZINHA_OFF':
+          houseState.luzCozinha = false;
+          feedbackIcon = 'APAGADO';
+          break;
+        case 'LUZ_COZINHA_TOGGLE':
+          houseState.luzCozinha = !houseState.luzCozinha;
+          feedbackIcon = houseState.luzCozinha ? 'LAMPADA' : 'APAGADO';
+          break;
+
+        case 'LUZ_EXTERNA_ON':
+        case 'ESCURO':
+          houseState.luzExterna = true;
+          feedbackIcon = 'LUA';
+          break;
+        case 'LUZ_EXTERNA_OFF':
+        case 'CLARO':
+          houseState.luzExterna = false;
+          feedbackIcon = 'SOL';
+          break;
+        case 'LUZ_EXTERNA_TOGGLE':
+          houseState.luzExterna = !houseState.luzExterna;
+          feedbackIcon = houseState.luzExterna ? 'LAMPADA' : 'SOL';
+          break;
+
+        case 'AR_ON':
+        case 'TEMP_ALTA':
+          houseState.ar = true;
+          feedbackIcon = 'FLOCO';
+          break;
+        case 'AR_OFF':
+        case 'TEMP_OK':
+          houseState.ar = false;
+          feedbackIcon = 'CORACAO';
+          break;
+        case 'AR_TOGGLE':
+          houseState.ar = !houseState.ar;
+          feedbackIcon = houseState.ar ? 'FLOCO' : 'APAGADO';
+          break;
+
+        case 'TV_TOGGLE':
+          houseState.tv = !houseState.tv;
+          feedbackIcon = houseState.tv ? 'CORACAO' : 'APAGADO';
+          break;
+        case 'TV_ON':
+          houseState.tv = true;
+          feedbackIcon = 'CORACAO';
+          break;
+        case 'TV_OFF':
+          houseState.tv = false;
+          feedbackIcon = 'APAGADO';
+          break;
+
+        case 'PERSIANA_TOGGLE':
+          houseState.persianaAberta = !houseState.persianaAberta;
+          feedbackIcon = houseState.persianaAberta ? 'SOL' : 'LUA';
+          break;
+        case 'PERSIANA_ABRIR':
+          houseState.persianaAberta = true;
+          feedbackIcon = 'SOL';
+          break;
+        case 'PERSIANA_FECHAR':
+          houseState.persianaAberta = false;
+          feedbackIcon = 'LUA';
+          break;
+
+        case 'CAFE_TOGGLE':
+          houseState.cafeteira = !houseState.cafeteira;
+          feedbackIcon = houseState.cafeteira ? 'CORACAO' : 'APAGADO';
+          break;
+        case 'CAFE_ON':
+          houseState.cafeteira = true;
+          feedbackIcon = 'CORACAO';
+          break;
+        case 'CAFE_OFF':
+          houseState.cafeteira = false;
+          feedbackIcon = 'APAGADO';
+          break;
+
+        case 'TODAS_LUZES_ON':
+          houseState.luzSala = true;
+          houseState.luzQuarto = true;
+          houseState.luzCozinha = true;
+          houseState.luzExterna = true;
+          feedbackIcon = 'SOL';
+          break;
+        case 'TODAS_LUZES_OFF':
+          houseState.luzSala = false;
+          houseState.luzQuarto = false;
+          houseState.luzCozinha = false;
+          houseState.luzExterna = false;
+          feedbackIcon = 'APAGADO';
+          break;
+
+        case 'PORTA_ABRIR':
+          houseState.portaTrancada = false;
+          feedbackIcon = 'CADEADO_ABERTO';
+          break;
+        case 'PORTA_TRANCAR':
+          houseState.portaTrancada = true;
+          feedbackIcon = 'CADEADO_FECHADO';
+          break;
+        case 'PORTA_TOGGLE':
+          houseState.portaTrancada = !houseState.portaTrancada;
+          feedbackIcon = houseState.portaTrancada ? 'CADEADO_FECHADO' : 'CADEADO_ABERTO';
+          break;
+
+        case 'ALARME_ON':
+          houseState.alarme = true;
+          feedbackIcon = 'EXCLAMACAO';
+          break;
+        case 'ALARME_OFF':
+          houseState.alarme = false;
+          feedbackIcon = 'CORACAO';
+          break;
+        case 'ALARME_TOGGLE':
+          houseState.alarme = !houseState.alarme;
+          feedbackIcon = houseState.alarme ? 'EXCLAMACAO' : 'CORACAO';
+          break;
+
+        case 'PALMA': {
+          const anyLit = houseState.luzSala || houseState.luzQuarto || houseState.luzCozinha;
+          houseState.luzSala = !anyLit;
+          houseState.luzQuarto = !anyLit;
+          houseState.luzCozinha = !anyLit;
+          feedbackIcon = !anyLit ? 'LAMPADA' : 'APAGADO';
+          break;
+        }
+
+        case 'MODO_NOITE':
+        case 'DESLIGAR_TUDO':
+        case 'APAGAR_TUDO':
+          houseState.luzSala = false;
+          houseState.luzQuarto = false;
+          houseState.luzCozinha = false;
+          houseState.luzExterna = false;
+          houseState.tv = false;
+          houseState.ar = false;
+          houseState.cafeteira = false;
+          houseState.persianaAberta = false;
+          houseState.portaTrancada = true;
+          houseState.alarme = false;
+          feedbackIcon = 'LUA';
+          document.getElementById('house-mode-badge').textContent = cmd === 'MODO_NOITE' ? 'Modo Noite 🌙' : 'Tudo Desligado';
+          break;
+
+        case 'MODO_DIA':
+        case 'LIGAR_TUDO':
+        case 'ACENDER_TUDO':
+          houseState.luzSala = true;
+          houseState.luzQuarto = true;
+          houseState.luzCozinha = true;
+          houseState.luzExterna = true;
+          houseState.tv = true;
+          houseState.persianaAberta = true;
+          houseState.portaTrancada = false;
+          houseState.alarme = false;
+          feedbackIcon = 'SOL';
+          document.getElementById('house-mode-badge').textContent = cmd === 'MODO_DIA' ? 'Modo Dia ☀️' : 'Tudo Ligado';
+          break;
+
+        default:
+          showToast(`Comando não reconhecido: "${cmd}"`, 'warning');
+          return;
+      }
+
+      if (source === 'Casa') {
+        logSerial('Casa -> micro:bit', `CMD: ${cmd}`);
+      }
+
+      updateHouseUI();
+      if (feedbackIcon) {
+        sendFeedbackToMicrobit(feedbackIcon);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. ATUALIZAÇÃO VISUAL DA CASA INTELIGENTE
+    // -----------------------------------------------------------------------
+    function updateHouseUI() {
+      // Sala
+      const roomSala = document.getElementById('room-sala');
+      roomSala.classList.toggle('room-lit', houseState.luzSala);
+      roomSala.classList.toggle('room-dark', !houseState.luzSala);
+      document.getElementById('status-luz-sala').textContent = houseState.luzSala ? 'ACESA' : 'OFF';
+      document.getElementById('status-luz-sala').className = houseState.luzSala ? 'text-[11px] font-mono text-amber-400 font-bold' : 'text-[11px] font-mono text-slate-500';
+      document.getElementById('dev-luz-sala').classList.toggle('border-amber-400', houseState.luzSala);
+
+      // TV
+      const devTv = document.getElementById('dev-tv');
+      devTv.classList.toggle('tv-glow', houseState.tv);
+      devTv.classList.toggle('border-sky-400', houseState.tv);
+
+      // Ar-Condicionado
+      const devAr = document.getElementById('dev-ar');
+      const acLabel = document.getElementById('ac-label');
+      const acWind = document.getElementById('ac-wind-fx');
+      devAr.classList.toggle('border-cyan-400', houseState.ar);
+      devAr.classList.toggle('bg-cyan-950/60', houseState.ar);
+      acLabel.textContent = houseState.ar ? `Ar (${houseState.temperatura}°C)` : 'Ar (Off)';
+      acWind.classList.toggle('hidden', !houseState.ar);
+
+      // Quarto
+      const roomQuarto = document.getElementById('room-quarto');
+      roomQuarto.classList.toggle('room-lit', houseState.luzQuarto);
+      roomQuarto.classList.toggle('room-dark', !houseState.luzQuarto);
+      document.getElementById('status-luz-quarto').textContent = houseState.luzQuarto ? 'ACESA' : 'OFF';
+      document.getElementById('status-luz-quarto').className = houseState.luzQuarto ? 'text-[11px] font-mono text-amber-400 font-bold' : 'text-[11px] font-mono text-slate-500';
+      document.getElementById('dev-luz-quarto').classList.toggle('border-amber-400', houseState.luzQuarto);
+
+      // Persiana
+      document.getElementById('label-persiana').textContent = houseState.persianaAberta ? 'Persiana: Aberta' : 'Persiana: Fechada';
+      document.getElementById('dev-persiana').classList.toggle('border-indigo-400', !houseState.persianaAberta);
+
+      // Cozinha
+      const roomCozinha = document.getElementById('room-cozinha');
+      roomCozinha.classList.toggle('room-lit', houseState.luzCozinha);
+      roomCozinha.classList.toggle('room-dark', !houseState.luzCozinha);
+      document.getElementById('status-luz-cozinha').textContent = houseState.luzCozinha ? 'ACESA' : 'OFF';
+      document.getElementById('status-luz-cozinha').className = houseState.luzCozinha ? 'text-[11px] font-mono text-amber-400 font-bold' : 'text-[11px] font-mono text-slate-500';
+      document.getElementById('dev-luz-cozinha').classList.toggle('border-amber-400', houseState.luzCozinha);
+
+      // Cafeteira
+      document.getElementById('label-cafe').textContent = houseState.cafeteira ? 'Cafeteira: On' : 'Cafeteira: Off';
+      document.getElementById('coffee-steam-fx').classList.toggle('hidden', !houseState.cafeteira);
+      document.getElementById('dev-cafe').classList.toggle('border-amber-500', houseState.cafeteira);
+
+      // Entrada / Jardim
+      const roomJardim = document.getElementById('room-jardim');
+      roomJardim.classList.toggle('room-lit', houseState.luzExterna);
+      roomJardim.classList.toggle('room-dark', !houseState.luzExterna);
+      document.getElementById('dev-luz-externa').classList.toggle('border-amber-400', houseState.luzExterna);
+
+      // Porta Inteligente
+      const iconPorta = document.getElementById('icon-porta');
+      const labelPorta = document.getElementById('label-porta');
+      const devPorta = document.getElementById('dev-porta');
+      if (houseState.portaTrancada) {
+        iconPorta.textContent = '🔒';
+        labelPorta.textContent = 'Trancada';
+        labelPorta.className = 'text-[11px] font-semibold text-emerald-300';
+        devPorta.classList.remove('border-amber-400');
+        devPorta.classList.add('border-emerald-500/50');
+      } else {
+        iconPorta.textContent = '🔓';
+        labelPorta.textContent = 'Aberta';
+        labelPorta.className = 'text-[11px] font-semibold text-amber-300';
+        devPorta.classList.remove('border-emerald-500/50');
+        devPorta.classList.add('border-amber-400');
+      }
+
+      // Sistema de Alarme
+      const houseContainer = document.getElementById('house-container');
+      const statusAlarme = document.getElementById('status-alarme-badge');
+      const labelAlarme = document.getElementById('label-alarme');
+      const devAlarme = document.getElementById('dev-alarme');
+      if (houseState.alarme) {
+        houseContainer.classList.add('house-alarm-active');
+        statusAlarme.textContent = 'ALARME ATIVO!';
+        statusAlarme.className = 'text-[11px] font-mono text-red-400 font-bold animate-pulse';
+        labelAlarme.textContent = 'Alarme: ON';
+        devAlarme.classList.add('border-red-500', 'bg-red-950/60');
+      } else {
+        houseContainer.classList.remove('house-alarm-active');
+        statusAlarme.textContent = 'SEGURO';
+        statusAlarme.className = 'text-[11px] font-mono text-emerald-400';
+        labelAlarme.textContent = 'Alarme: Off';
+        devAlarme.classList.remove('border-red-500', 'bg-red-950/60');
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. SENSORES SIMULADOS DA PLACA MICRO:BIT V2
+    // -----------------------------------------------------------------------
+    function triggerClapSensor() {
+      const micLed = document.getElementById('mb-mic-led');
+      micLed.classList.add('bg-red-500', 'shadow-[0_0_8px_#ef4444]');
+      renderMatrix('ONDA_1');
+      setTimeout(() => renderMatrix('ONDA_2'), 140);
+      setTimeout(() => {
+        micLed.classList.remove('bg-red-500', 'shadow-[0_0_8px_#ef4444]');
+        microbitSend('PALMA');
+      }, 300);
+    }
+
+    let lastTempState = 'NORMAL';
+    function handleTempChange(val) {
+      const temp = parseInt(val, 10);
+      houseState.temperatura = temp;
+      document.getElementById('temp-display').textContent = `${temp}°C`;
+      updateHouseUI();
+
+      const autoEnabled = document.getElementById('auto-sensors-toggle').checked;
+      if (!autoEnabled) return;
+
+      if (temp > 27 && lastTempState !== 'ALTA') {
+        lastTempState = 'ALTA';
+        microbitSend('TEMP_ALTA');
+      } else if (temp < 23 && lastTempState !== 'OK') {
+        lastTempState = 'OK';
+        microbitSend('TEMP_OK');
+      }
+    }
+
+    let lastLightState = 'CLARO';
+    function handleLightChange(val) {
+      const light = parseInt(val, 10);
+      houseState.luminosidade = light;
+      document.getElementById('light-display').textContent = `${light} / 255`;
+
+      const autoEnabled = document.getElementById('auto-sensors-toggle').checked;
+      if (!autoEnabled) return;
+
+      if (light < 70 && lastLightState !== 'ESCURO') {
+        lastLightState = 'ESCURO';
+        microbitSend('ESCURO');
+      } else if (light >= 70 && lastLightState !== 'CLARO') {
+        lastLightState = 'CLARO';
+        microbitSend('CLARO');
+      }
+    }
+
+    function handleManualSerial(e) {
+      e.preventDefault();
+      const input = document.getElementById('serial-input');
+      const cmd = input.value.trim();
+      if (!cmd) return;
+      microbitSend(cmd);
+      input.value = '';
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. COMANDOS DE VOZ (WEB SPEECH API - PT-BR)
+    // -----------------------------------------------------------------------
+    let recognition = null;
+    let isListening = false;
+
+    function toggleVoiceRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showToast('Seu navegador não suporta Web Speech API. Use os botões rápidos!', 'warning');
+        return;
+      }
+
+      if (isListening && recognition) {
+        recognition.stop();
+        return;
+      }
+
+      try {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'pt-BR';
+        recognition.interimResults = true;
+        recognition.continuous = false;
+
+        recognition.onstart = () => {
+          isListening = true;
+          document.getElementById('btn-voice').classList.add('mic-listening', 'from-rose-600', 'to-red-600');
+          document.getElementById('voice-btn-label').textContent = 'Ouvindo...';
+          setVoiceDisplay('Fale um comando agora...');
+        };
+
+        recognition.onresult = (event) => {
+          let transcript = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            transcript += event.results[i][0].transcript;
+          }
+          setVoiceDisplay(`"${transcript}"`);
+
+          if (event.results[event.results.length - 1].isFinal) {
+            processVoiceCommand(transcript);
+          }
+        };
+
+        recognition.onerror = (event) => {
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            showToast('Microfone bloqueado pelo Google Sites/iframe. Digite o comando na barra "Voz:" ou use o botão 📋!', 'warning');
+            logSerial('Sistema', 'Microfone bloqueado pelo iframe (Google Sites). Use a barra "Voz:" digitando ou o botão 📋.');
+            const input = document.getElementById('voice-text-input');
+            if (input) input.focus();
+          } else {
+            showToast(`Erro no microfone: ${event.error}. Digite na barra "Voz:" ou use os botões.`, 'warning');
+          }
+        };
+
+        recognition.onend = () => {
+          isListening = false;
+          document.getElementById('btn-voice').classList.remove('mic-listening', 'from-rose-600', 'to-red-600');
+          document.getElementById('voice-btn-label').textContent = 'Falar Comando (PT-BR)';
+        };
+
+        recognition.start();
+      } catch (err) {
+        showToast('Não foi possível iniciar o microfone neste ambiente. Digite o comando na barra "Voz:".', 'error');
+      }
+    }
+
+    // Atualiza o visor da barra de voz (tanto para fala quanto para digitação)
+    function setVoiceDisplay(text) {
+      const input = document.getElementById('voice-text-input');
+      const hiddenTranscript = document.getElementById('voice-transcript');
+      if (input) input.value = text;
+      if (hiddenTranscript) hiddenTranscript.textContent = text;
+    }
+
+    // Permite digitar comandos naturais em português quando o microfone estiver bloqueado
+    function handleTypedVoiceCommand(e) {
+      e.preventDefault();
+      const input = document.getElementById('voice-text-input');
+      const phrase = input.value.replace(/^"|"$/g, '').trim();
+      if (!phrase) return;
+      processVoiceCommand(phrase);
+      input.select();
+    }
+
+    function openVoiceGuideModal() {
+      document.getElementById('voice-guide-modal').classList.remove('hidden');
+    }
+
+    function closeVoiceGuideModal() {
+      document.getElementById('voice-guide-modal').classList.add('hidden');
+    }
+
+    function simulateVoiceFromModal(phrase) {
+      closeVoiceGuideModal();
+      processVoiceCommand(phrase);
+    }
+
+    // Controle do Botão Flutuante (FAB) e do Accordion (Collapsible)
+    function toggleFabPanel(forceState) {
+      const panel = document.getElementById('fab-commands-panel');
+      const icon = document.getElementById('fab-icon');
+      const shouldOpen = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
+
+      panel.classList.toggle('hidden', !shouldOpen);
+      icon.textContent = shouldOpen ? '✕' : '📋';
+    }
+
+    function toggleAccordion(targetId) {
+      const allIds = ['acc-sala', 'acc-quarto', 'acc-cozinha', 'acc-jardim', 'acc-globais'];
+      allIds.forEach((id) => {
+        const content = document.getElementById(id);
+        const icon = document.getElementById(`icon-${id}`);
+        if (!content || !icon) return;
+
+        if (id === targetId) {
+          const isHidden = content.classList.contains('hidden');
+          content.classList.toggle('hidden', !isHidden);
+          icon.classList.toggle('-rotate-90', !isHidden);
+        } else {
+          // Comportamento de sanfona (fecha os outros ao abrir um novo, igual ao Collapsible do Materialize)
+          content.classList.add('hidden');
+          icon.classList.add('-rotate-90');
+        }
+      });
+    }
+
+    function processVoiceCommand(rawText) {
+      // Normaliza acentos e letras maiúsculas para facilitar o reconhecimento
+      const text = rawText
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+
+      setVoiceDisplay(`"${rawText}"`);
+      logSerial('Voz -> Casa', `"${rawText}"`);
+
+      // Detecta verbos de desligamento/fechamento antes de ligamento para evitar conflitos
+      // (ex: "desligar" contém "ligar", "desativar" contém "ativar")
+      const isOff = /\b(desligar|desliga|desligue|apagar|apaga|apague|desativar|desativa|desative|fechar|fecha|feche|trancar|tranca|tranque|parar|pare)\b/.test(text);
+      const isOn = !isOff && /\b(ligar|liga|ligue|acender|acende|acenda|ativar|ativa|ative|abrir|abre|abra|destrancar|destranca|destranque|fazer|preparar|prepara)\b/.test(text);
+
+      // 1. Comandos Globais (Modo Noite / Modo Dia / Tudo)
+      if (/\b(modo noite|boa noite|dormir)\b/.test(text)) {
+        executeCommand('MODO_NOITE', 'Voz');
+        return;
+      }
+      if (/\b(modo dia|bom dia|acordar)\b/.test(text)) {
+        executeCommand('MODO_DIA', 'Voz');
+        return;
+      }
+      if (/\b(todas as luzes|todas luzes|luzes)\b/.test(text)) {
+        if (isOff) { executeCommand('TODAS_LUZES_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('TODAS_LUZES_ON', 'Voz'); return; }
+      }
+      if (/\btudo\b/.test(text)) {
+        if (isOff) { executeCommand('DESLIGAR_TUDO', 'Voz'); return; }
+        if (isOn) { executeCommand('LIGAR_TUDO', 'Voz'); return; }
+      }
+
+      // 2. Dispositivos Individuais (Simetria completa ON <-> OFF)
+      if (/\balarme\b/.test(text)) {
+        if (isOff) { executeCommand('ALARME_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('ALARME_ON', 'Voz'); return; }
+        executeCommand('ALARME_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\bporta\b/.test(text)) {
+        if (isOff) { executeCommand('PORTA_TRANCAR', 'Voz'); return; }
+        if (isOn) { executeCommand('PORTA_ABRIR', 'Voz'); return; }
+        executeCommand('PORTA_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\b(persiana|cortina|janela)\b/.test(text)) {
+        if (isOff) { executeCommand('PERSIANA_FECHAR', 'Voz'); return; }
+        if (isOn) { executeCommand('PERSIANA_ABRIR', 'Voz'); return; }
+        executeCommand('PERSIANA_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\b(cafeteira|cafe)\b/.test(text)) {
+        if (isOff) { executeCommand('CAFE_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('CAFE_ON', 'Voz'); return; }
+        executeCommand('CAFE_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\b(tv|televisao|smart tv)\b/.test(text)) {
+        if (isOff) { executeCommand('TV_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('TV_ON', 'Voz'); return; }
+        executeCommand('TV_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\b(ar|ar condicionado|ar-condicionado|climatizador)\b/.test(text)) {
+        if (isOff) { executeCommand('AR_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('AR_ON', 'Voz'); return; }
+        executeCommand('AR_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\bsala\b/.test(text)) {
+        if (isOff) { executeCommand('LUZ_SALA_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('LUZ_SALA_ON', 'Voz'); return; }
+        executeCommand('LUZ_SALA_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\bquarto\b/.test(text)) {
+        if (isOff) { executeCommand('LUZ_QUARTO_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('LUZ_QUARTO_ON', 'Voz'); return; }
+        executeCommand('LUZ_QUARTO_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\bcozinha\b/.test(text)) {
+        if (isOff) { executeCommand('LUZ_COZINHA_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('LUZ_COZINHA_ON', 'Voz'); return; }
+        executeCommand('LUZ_COZINHA_TOGGLE', 'Voz');
+        return;
+      }
+
+      if (/\b(jardim|externa|entrada|quintal)\b/.test(text)) {
+        if (isOff) { executeCommand('LUZ_EXTERNA_OFF', 'Voz'); return; }
+        if (isOn) { executeCommand('LUZ_EXTERNA_ON', 'Voz'); return; }
+        executeCommand('LUZ_EXTERNA_TOGGLE', 'Voz');
+        return;
+      }
+
+      showToast(`Não entendi o comando: "${rawText}". Clique em 📋 para ver os comandos.`, 'warning');
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. CONEXÃO REAL COM MICRO:BIT VIA WEB SERIAL API (OPCIONAL)
+    // -----------------------------------------------------------------------
+    async function connectRealMicrobit() {
+      if (!('serial' in navigator)) {
+        showToast('Web Serial API disponível apenas no Chrome/Edge desktop. Continue no Modo Virtual!', 'warning');
+        return;
+      }
+
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+
+        isRealMicrobitConnected = true;
+        serialWriter = serialPort.writable.getWriter();
+
+        document.getElementById('connection-dot').className = 'w-2 h-2 rounded-full bg-cyan-400 animate-pulse';
+        document.getElementById('connection-status').textContent = 'micro:bit Real Conectado (USB)';
+        document.getElementById('connection-status').className = 'text-xs font-medium text-cyan-400';
+        document.getElementById('usb-btn-label').textContent = 'micro:bit USB Conectado';
+
+        logSerial('Sistema', 'Placa micro:bit física conectada a 115200 baud!');
+        showToast('micro:bit conectado via USB com sucesso!', 'success');
+
+        readSerialLoop();
+      } catch (err) {
+        if (err.name !== 'NotFoundError') {
+          showToast('Não foi possível conectar via USB. Modo Virtual segue ativo.', 'warning');
+        }
+      }
+    }
+
+    async function readSerialLoop() {
+      if (!serialPort || !serialPort.readable) return;
+      const decoder = new TextDecoderStream();
+      serialPort.readable.pipeTo(decoder.writable).catch(() => {});
+      const reader = decoder.readable.getReader();
+      let buffer = '';
+
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            const cleaned = line.trim();
+            if (cleaned) {
+              microbitSend(cleaned);
+            }
+          }
+        }
+      } catch (err) {
+        logSerial('Sistema', 'Conexão USB encerrada. Voltando ao Modo Virtual.');
+      } finally {
+        reader.releaseLock();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. INICIALIZAÇÃO DO SIMULADOR
+    // -----------------------------------------------------------------------
+    window.onload = function () {
+      initMatrix();
+      updateHouseUI();
+      logSerial('Sistema', 'Simulador Casa Inteligente + micro:bit Virtual pronto!');
+      logSerial('Sistema', 'Dica: use os botões A/B, sensores, voz ou o botão flutuante 📋.');
+    };
+  </script>
+</body>
+</html>
